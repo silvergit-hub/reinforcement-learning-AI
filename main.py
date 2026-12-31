@@ -195,7 +195,6 @@ def Restart():
 if __name__ == "__main__":
     print("started")
     keyboard.wait("ctrl+shift+k")
-
     epoch = 1
     pydirectinput.press("enter")
     while True:
