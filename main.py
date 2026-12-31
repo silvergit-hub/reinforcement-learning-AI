@@ -13,17 +13,17 @@ import torch.nn as nn
 model_data_path = "model.pth"
 
 
-def load_template(path):
+def LoadTemplate(path):
     if os.path.exists(path):
         return cv2.imread(path, cv2.IMREAD_GRAYSCALE)
     print(f"Warning: template missing -> {path}")
     return None
 
 
-driver_down_png = load_template("templates/driver_down.png")
-fuel_text_png = load_template("templates/fuel_text.png")
-out_of_fuel_png = load_template("templates/out_of_fuel.png")
-full_fuel_png = load_template("templates/full_fuel.png")
+driver_down_png = LoadTemplate("templates/driver_down.png")
+fuel_text_png = LoadTemplate("templates/fuel_text.png")
+out_of_fuel_png = LoadTemplate("templates/out_of_fuel.png")
+full_fuel_png = LoadTemplate("templates/full_fuel.png")
 
 model = nn.Sequential(
     nn.Linear(4 * 64 * 64, 32), nn.ReLU(),
@@ -32,16 +32,15 @@ model = nn.Sequential(
 )
 
 
-def loadData():
+def LoadData():
     if os.path.exists(model_data_path):
         model.load_state_dict(torch.load(model_data_path))
         print("Model Loaded!")
 
-
-loadData()
+LoadData()
 
 optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
-loss_fn = nn.MSELoss()
+loss_fn = nn.SmoothL1Loss()
 
 
 def train(X, Y):
@@ -88,12 +87,13 @@ def keybind(act):
     time.sleep(0.05)
 
 
-epsilon = 0.3
+epsilon = 0.1
 
-step_reward = 1
-low_fuel_reward = -5
-dead_reward = -100
-full_fuel_reward = 3
+step_reward = 0.01
+stopping_reward = -0.01
+low_fuel_reward = -0.05
+dead_reward = -1.0
+full_fuel_reward = 0.03
 
 
 def Engine():
@@ -135,7 +135,8 @@ def Engine():
             else:
                 diff = 0
             prev_frame = small
-
+    
+            #! Check Statements
             if is_match(gray, driver_down_png) or is_match(gray, out_of_fuel_png):
                 r = dead_reward
                 dead = True
@@ -144,18 +145,16 @@ def Engine():
             elif is_match(gray, full_fuel_png):
                 r = full_fuel_reward
             elif diff < 1.0:
-                r = -1
+                r = stopping_reward
             else:
                 r = step_reward
             reward += r
 
+            #? Training part
             if prev_x is not None:
                 with torch.no_grad():
                     target = model(prev_x).clone()
-                    if dead:
-                        target[prev_act] = r
-                    else:
-                        target[prev_act] = r + 0.95 * model(x).max()
+                    target[prev_act] = r if dead else r + 0.95 * model(x).max()
                 train(prev_x, target)
 
             if dead:
@@ -167,7 +166,8 @@ def Engine():
                 is_stopped = False
                 dead = False
                 break
-
+            
+            #! Final Result
             if np.random.rand() < epsilon:
                 act = np.random.randint(0, 3)
             else:
